@@ -9,7 +9,25 @@ VERSIONS_DIR = Path(__file__).resolve().parents[1]         # .../backend/app/ver
 load_dotenv(BACKEND_DIR / ".env")
 
 PDF_DIR = BACKEND_DIR / "pdfs"                             # every *.pdf in here is indexed (drop new PDFs here)
-CACHE_DIR = BACKEND_DIR / ".cache"                         # embedding cache + FlashRank model files
+
+
+def _pick_cache_dir() -> Path:
+    """backend/.cache normally. On hosts with a read-only app folder (Vercel, Lambda) fall back to the temp dir."""
+    want = Path(os.getenv("RAGOPS_CACHE_DIR") or (BACKEND_DIR / ".cache"))
+    try:
+        want.mkdir(parents=True, exist_ok=True)
+        probe = want / ".write_test"
+        probe.touch()
+        probe.unlink()
+        return want
+    except OSError:
+        import tempfile
+        fallback = Path(tempfile.gettempdir()) / "ragops_cache"
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
+
+
+CACHE_DIR = _pick_cache_dir()                              # embedding cache + FlashRank model files
 
 # ---- Keys / services (backend/.env) ----
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")                  # Groq: the LLM-as-a-judge (and the v1-v3 generator)
