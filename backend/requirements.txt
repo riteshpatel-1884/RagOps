@@ -1,18 +1,12 @@
---extra-index-url https://download.pytorch.org/whl/cpu
-torch
-
 fastapi
 uvicorn
 pydantic
 python-dotenv
-pymupdf
-
-langchain>=1.0
 langchain-core
+langchain-openai
 langchain-groq
-langchain-huggingface
-langchain-qdrant
-qdrant-client
-sentence-transformers
 langchain-text-splitters
 google-genai
+qdrant-client
+pymupdf
+rank_bm25
