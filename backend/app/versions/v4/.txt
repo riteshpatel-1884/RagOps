@@ -1,0 +1,7 @@
+python -m app.versions.cli check-llm
+python -m app.versions.cli run v4 --limit 5 --sleep 3
+python -m app.versions.cli run v4 --sleep 3
+python -m app.versions.cli judge v4 --every 2 --sleep 10
+python -m app.versions.cli summary v4
+python -m app.versions.cli save v4
+python -m app.versions.cli compare

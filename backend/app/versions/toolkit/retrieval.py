@@ -4,7 +4,10 @@
   vector_dynamic : dense search fetch_k, keep hits within score_margin of the
                    best one, at least min_k and at most top_k chunks        (v3)
   vector_rerank  : dense search fetch_k, rerank, keep top_k               (v2)
-  hybrid_rerank  : dense + BM25 fused with RRF, child -> parent, rerank   (v3)
+  hybrid_rerank  : dense + BM25 fused with RRF, child -> parent, rerank   (experiment)
+  hybrid_rerank_compress : (v4) split multi-part questions, dense + BM25 per
+                   query fused with RRF, rerank (LLM or FlashRank) with a score
+                   cutoff, then keep only the sentences that answer the question
 
 Debug mode:
   - Inspect dense retrieval results.
@@ -17,6 +20,7 @@ import re
 import time
 
 from .config import VERSIONS
+from .compress import compress, decompose
 from .corpus import describe, make_chunks
 from .embeddings import get_embedder
 from .rerank import get_reranker
@@ -68,15 +72,17 @@ class Retriever:
 
         self.mode = spec["retrieval"]["mode"]
 
+        rspec = spec["retrieval"]
+
         self.reranker = (
-            get_reranker()
+            get_reranker(rspec.get("reranker"), rspec.get("flashrank_model"))
             if "rerank" in self.mode
             else None
         )
 
         self.bm25 = None
 
-        if self.mode == "hybrid_rerank":
+        if self.mode in ("hybrid_rerank", "hybrid_rerank_compress"):
             from rank_bm25 import BM25Okapi
 
             self.bm25 = BM25Okapi(
@@ -89,8 +95,85 @@ class Retriever:
         return {
             "text": chunk.get("parent_text") or chunk["text"],
             "page": chunk["page"],
-            "source": chunk["source"]
+            "source": chunk["source"],
+            "section": chunk.get("section", "")
         }
+
+    # --------------------------------------------------
+    # V4: split -> hybrid search -> rerank + cutoff -> compress
+    # --------------------------------------------------
+
+    def _retrieve_v4(self, question, debug=False):
+        r = self.spec["retrieval"]
+        timings = {}
+        usage = {}                                      # tokens spent by the helper calls (counted in the cost)
+
+        # 1. split multi-part questions into search queries (the original question is always first)
+        t0 = time.perf_counter()
+        if r.get("decompose"):
+            queries = decompose(question, r.get("max_subqueries", 3), usage)
+        else:
+            queries = [question]
+        timings["decompose_ms"] = (time.perf_counter() - t0) * 1000
+        timings["queries"] = queries
+
+        # 2. dense + BM25 for every query, fused with RRF
+        t0 = time.perf_counter()
+        fetch = r.get("fetch_k", 15)
+        rankings = []
+        for q in queries:
+            qvec = self.embedder.embed_query(q)
+            rankings.append([i for i, _ in dense_search(self.collection, qvec, fetch)])
+            scores = self.bm25.get_scores(_tok(q))
+            rankings.append(sorted(range(len(scores)), key=lambda i: -scores[i])[:fetch])
+        candidates = rrf(rankings)
+        timings["search_ms"] = (time.perf_counter() - t0) * 1000
+
+        pool_idx, seen = [], set()
+        for i in candidates:
+            key = self.chunks[i].get("parent_id") or i
+            if key in seen:
+                continue
+            seen.add(key)
+            pool_idx.append(i)
+            if len(pool_idx) >= r.get("rerank_pool", 10):
+                break
+        pool = [self._context(self.chunks[i]) for i in pool_idx]
+
+        question_block = f"Question: {question}"
+        if len(queries) > 1:
+            question_block += "\nThe question needs these facts:\n" + "\n".join(f"- {q}" for q in queries[1:])
+
+        # 3. rerank, then keep what is within rerank_cutoff of the best (min_k .. top_k)
+        t0 = time.perf_counter()
+        order = self.reranker.rerank(question_block, [c["text"] for c in pool], usage)
+        timings["rerank_ms"] = (time.perf_counter() - t0) * 1000
+        top = order[0][1] if order else 0.0
+        if top > 0:
+            keep = [i for i, sc in order if sc >= top * r.get("rerank_cutoff", 0.5)]
+        else:                                            # reranker failed or chose nothing: fall back to the search order
+            keep = [i for i, _ in order[:r["top_k"]]]
+        if len(keep) < r.get("min_k", 1):
+            keep = [i for i, _ in order[:r.get("min_k", 1)]]
+        keep = keep[:r["top_k"]]
+        contexts = [pool[i] for i in keep]
+
+        # 4. keep only the sentences that answer the question
+        info = {"compressed": False, "chars_before": sum(len(c["text"]) for c in contexts)}
+        if r.get("compress") == "llm" and contexts:
+            t0 = time.perf_counter()
+            contexts, info = compress(question_block, contexts, r.get("compress_pad", 0), usage)
+            timings["compress_ms"] = (time.perf_counter() - t0) * 1000
+        timings.update({"pool": len(pool), "kept_chunks": len(keep), **info, **usage})
+
+        if debug:
+            print(f"\nQUERIES: {queries}")
+            print(f"POOL {len(pool)} -> KEPT {len(keep)} chunks -> {info}")
+            for rank, c in enumerate(contexts, start=1):
+                print(f"\n--- Context {rank} (p.{c['page']}, {len(c['text'])} chars) ---\n{c['text']}")
+            self._debug_summary(contexts)
+
+        return contexts, timings
 
     # --------------------------------------------------
     # DEBUG HELPER
@@ -143,6 +226,9 @@ class Retriever:
     # --------------------------------------------------
 
     def retrieve(self, question, debug=False):
+
+        if self.mode == "hybrid_rerank_compress":
+            return self._retrieve_v4(question, debug)
 
         r = self.spec["retrieval"]
         timings = {}

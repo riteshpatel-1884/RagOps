@@ -23,13 +23,15 @@ app.add_middleware(
 
 class AskRequest(BaseModel):
     question: str
-    version: str = "v3"
+    version: str = "v4"
 
 
 # version -> module that exposes ask(question) -> dict
 AGENT_MODULES = {
-    # v3: section chunks (<=800 chars), dynamic top-k 2 to 4. v1 and v2 are kept as evaluation results only.
+    # v4 answers questions (default). v3 stays loadable for comparison. v1 and v2 are kept as evaluation results only.
     "v3": "app.versions.v3.RAG_3.agent",
+    # v4: hybrid search + LLM rerank + sentence compression, answered by xAI Grok (needs XAI_API_KEY).
+    "v4": "app.versions.v4.RAG_4.agent",
 }
 
 _agents = {}

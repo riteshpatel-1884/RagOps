@@ -2,9 +2,9 @@
 import { useEffect, useRef, useState } from "react";
 
 // Add a line here when a new version is ready (the key must match the backend version id).
-// The Ask page answers with v3 only (the best setup). The other versions stay on the Evaluation page as results.
+// The Ask page answers with v4 only (the best setup). v1 to v3 stay on the Evaluation page as results.
 const VERSION_INFO = {
-  v3: { title: "Section chunks", detail: "handbook-section chunks · gemini-embedding-001 · vector search, 2 to 4 chunks by score" },
+  v4: { title: "Hybrid + rerank + compression", detail: "section chunks · dense + BM25 search · LLM rerank · only the answering sentences are sent · Grok generator" },
 };
 
 const SUGGESTIONS = [

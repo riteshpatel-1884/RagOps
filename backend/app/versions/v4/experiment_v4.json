@@ -1,0 +1,147 @@
+{
+  "version": "v4",
+  "name": "experiment_v4_hybrid_rerank_compress",
+  "spec": {
+    "chunking": {
+      "strategy": "section",
+      "max_chars": 800,
+      "overlap_chars": 100,
+      "min_chars": 250
+    },
+    "embedding": {
+      "model": "gemini-embedding-001",
+      "dim": 768
+    },
+    "retrieval": {
+      "mode": "hybrid_rerank_compress",
+      "fetch_k": 15,
+      "rerank_pool": 10,
+      "min_k": 1,
+      "top_k": 4,
+      "rerank_cutoff": 0.5,
+      "reranker": "llm",
+      "decompose": true,
+      "max_subqueries": 3,
+      "compress": "llm",
+      "compress_pad": 0
+    }
+  },
+  "generator": "xai/grok-4.7",
+  "questions": {
+    "total": 105,
+    "answerable": 85,
+    "unanswerable": 20
+  },
+  "judged": 43,
+  "judge": {
+    "answer_relevancy": {
+      "mean": 0.9593023255813954,
+      "ci_low": 0.9127906976744186,
+      "ci_high": 0.9941860465116279,
+      "n": 43
+    },
+    "faithfulness": {
+      "mean": 1.0,
+      "ci_low": 1.0,
+      "ci_high": 1.0,
+      "n": 43
+    },
+    "context_relevancy": {
+      "mean": 0.8320413436692506,
+      "ci_low": 0.7299741602067183,
+      "ci_high": 0.91343669250646,
+      "n": 43
+    },
+    "context_precision": {
+      "mean": 1.0,
+      "ci_low": 1.0,
+      "ci_high": 1.0,
+      "n": 43
+    },
+    "context_recall": {
+      "mean": 1.0,
+      "ci_low": 1.0,
+      "ci_high": 1.0,
+      "n": 43
+    },
+    "correctness": {
+      "mean": 0.8604651162790697,
+      "ci_low": 0.7767441860465116,
+      "ci_high": 0.9279069767441861,
+      "n": 43
+    }
+  },
+  "hit_rate": {
+    "mean": 1,
+    "ci_low": 1,
+    "ci_high": 1,
+    "n": 85
+  },
+  "false_refusal_rate": {
+    "mean": 0.047058823529411764,
+    "ci_low": 0.011764705882352941,
+    "ci_high": 0.09411764705882353,
+    "n": 85
+  },
+  "hallucination_rate": {
+    "mean": 0,
+    "ci_low": 0,
+    "ci_high": 0,
+    "n": 20
+  },
+  "abstention_accuracy": {
+    "mean": 1,
+    "ci_low": 1,
+    "ci_high": 1,
+    "n": 20
+  },
+  "latency": {
+    "retrieval_ms": {
+      "p50": 21120.02279999433,
+      "p95": 53967.65221999375,
+      "mean": 26180.36240190517,
+      "n": 105
+    },
+    "ttft_ms": {
+      "p50": 23897.647899982985,
+      "p95": 59122.515619994374,
+      "mean": 28593.110400949427,
+      "n": 105
+    },
+    "total_ms": {
+      "p50": 23980.99879999063,
+      "p95": 59135.081719997106,
+      "mean": 28773.077761903238,
+      "n": 105
+    }
+  },
+  "cost_per_query_usd": 0.013406495238095239,
+  "tokens_per_query": {
+    "input": 1432.4857142857143,
+    "output": 32.41904761904762
+  },
+  "by_category": {
+    "multi_hop": {
+      "n": 20,
+      "hit_rate": 1,
+      "false_refusal_rate": 0.15,
+      "correctness": 0.78
+    },
+    "multi_part": {
+      "n": 25,
+      "hit_rate": 1,
+      "false_refusal_rate": 0,
+      "correctness": 0.9769230769230769
+    },
+    "single_fact": {
+      "n": 40,
+      "hit_rate": 1,
+      "false_refusal_rate": 0.025,
+      "correctness": 0.8250000000000001
+    },
+    "unanswerable": {
+      "n": 20,
+      "abstention_accuracy": 1
+    }
+  }
+}

@@ -2,7 +2,7 @@
 import json
 from statistics import mean
 
-from .config import GENERATOR_PRICE_PER_M, HIT_K, JUDGE_METRICS, UNANSWERABLE, VERSIONS, paths
+from .config import GENERATORS, HIT_K, JUDGE_METRICS, UNANSWERABLE, VERSIONS, generator_of, paths
 from .metrics import hit_at_k, is_abstention
 from .stats import latency_stats, summarize
 from .text_utils import read_jsonl
@@ -13,8 +13,13 @@ JUDGE_LABELS = {
 }
 
 
-def _cost(row):
-    return (row.get("input_tokens", 0) * GENERATOR_PRICE_PER_M["input"] + row.get("output_tokens", 0) * GENERATOR_PRICE_PER_M["output"]) / 1e6
+def _cost(row, version):
+    """Generator tokens plus (v4) the helper calls for query split / rerank / compress. The Groq judge is not included."""
+    price = GENERATORS[generator_of(version)]["price"]
+    detail = row.get("retrieval_detail") or {}
+    in_tok = row.get("input_tokens", 0) + detail.get("aux_input_tokens", 0)
+    out_tok = row.get("output_tokens", 0) + detail.get("aux_output_tokens", 0)
+    return (in_tok * price["input"] + out_tok * price["output"]) / 1e6
 
 
 def build(version: str) -> dict:
@@ -26,6 +31,8 @@ def build(version: str) -> dict:
     evaluated = read_jsonl(p["evaluated"])
 
     exp = {"version": version, "name": spec["name"], "spec": {k: spec[k] for k in ("chunking", "embedding", "retrieval")},
+           "generator": GENERATORS[generator_of(version)]["model"] if generator_of(version) == "groq" else
+           f"xai/{GENERATORS['xai']['model']}",
            "questions": {"total": len(results), "answerable": len(answerable), "unanswerable": len(unans)},
            "judged": len(evaluated)}
 
@@ -38,7 +45,7 @@ def build(version: str) -> dict:
     exp["abstention_accuracy"] = summarize([int(is_abstention(r["actual_answer"])) for r in unans])
 
     exp["latency"] = {k: latency_stats([r.get(k) for r in results]) for k in ("retrieval_ms", "ttft_ms", "total_ms")}
-    exp["cost_per_query_usd"] = mean(_cost(r) for r in results) if results else None
+    exp["cost_per_query_usd"] = mean(_cost(r, version) for r in results) if results else None
     exp["tokens_per_query"] = {"input": mean(r.get("input_tokens", 0) for r in results) if results else None,
                                "output": mean(r.get("output_tokens", 0) for r in results) if results else None}
 

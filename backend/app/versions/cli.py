@@ -2,7 +2,8 @@
 
   python -m app.versions.cli validate                 check the dataset against the PDF
   python -m app.versions.cli check                    smoke-test the Gemini embedding API
-  python -m app.versions.cli index v1                 chunk + embed + upload to Qdrant (v1, v2 or v3)
+  python -m app.versions.cli check-llm                smoke-test the xAI (Grok) and Groq (judge) keys and model names
+  python -m app.versions.cli index v1                 chunk + embed + upload to Qdrant (v1 to v4)
   python -m app.versions.cli run v1                   answer all questions (resumes if interrupted)
   python -m app.versions.cli judge v1                 DeepEval judge (resumes; use --start/--end for batches)
   python -m app.versions.cli summary v1               print the 10 metrics
@@ -59,6 +60,20 @@ def cmd_check(_):
               f"sim(query, casual leave)={sim(q, d[0]):.3f} > sim(query, notice)={sim(q, d[1]):.3f}: {sim(q, d[0]) > sim(q, d[1])}")
 
 
+def cmd_check_llm(_):
+    from .toolkit.config import JUDGE_MODEL, XAI_AUX_MODEL, XAI_MODEL
+    from .toolkit.llm import get_chat
+    for label, provider, model in (("xAI generator", "xai", XAI_MODEL), ("xAI helper", "xai", XAI_AUX_MODEL),
+                                   ("Groq judge", "groq", JUDGE_MODEL)):
+        try:
+            out = get_chat(provider, model).invoke("Reply with the single word: ok")
+            print(f"{label:14} {provider}/{model}: OK -> {str(out.content).strip()[:40]!r}")
+        except SystemExit:
+            raise
+        except Exception as e:
+            print(f"{label:14} {provider}/{model}: FAILED {type(e).__name__}: {str(e)[:200]}")
+
+
 def cmd_index(a):
     from .toolkit.config import agent_module
     importlib.import_module(agent_module(a.version).replace(".agent", ".indexing"))
@@ -74,7 +89,11 @@ def cmd_run(a):
     dataset = read_jsonl(p["dataset"])
     if a.limit:
         dataset = dataset[:a.limit]
-    sig = hashlib.sha1(json.dumps({k: VERSIONS[a.version][k] for k in ("chunking", "embedding", "retrieval")}, sort_keys=True).encode()).hexdigest()[:10]
+    sig_src = {k: VERSIONS[a.version][k] for k in ("chunking", "embedding", "retrieval")}
+    if VERSIONS[a.version].get("generator", "groq") != "groq":          # v1-v3 keep their old signature (Groq, no extra keys)
+        from .toolkit.config import XAI_AUX_MODEL, XAI_MODEL
+        sig_src["models"] = {"generator": XAI_MODEL, "aux": XAI_AUX_MODEL}
+    sig = hashlib.sha1(json.dumps(sig_src, sort_keys=True).encode()).hexdigest()[:10]
     done = {r["id"]: r for r in read_jsonl(p["results"]) if r.get("config_sig") == sig and not r.get("error")}
     agent = importlib.import_module(agent_module(a.version))
     rows = []
@@ -129,10 +148,11 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("validate").set_defaults(fn=cmd_validate)
     sub.add_parser("check").set_defaults(fn=cmd_check)
+    sub.add_parser("check-llm").set_defaults(fn=cmd_check_llm)
     sub.add_parser("compare").set_defaults(fn=cmd_compare)
     for name, fn in (("index", cmd_index), ("run", cmd_run), ("judge", cmd_judge), ("summary", cmd_summary), ("save", cmd_save)):
         s = sub.add_parser(name)
-        s.add_argument("version", choices=["v1", "v2", "v3"])
+        s.add_argument("version", choices=["v1", "v2", "v3", "v4"])
         s.set_defaults(fn=fn)
         if name == "run":
             s.add_argument("--limit", type=int, default=0, help="only the first N questions (for a quick test)")
